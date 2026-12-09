@@ -7,6 +7,10 @@ This repository holds the Verifiabl Ruby SDKs. Each gem is in `gems/`.
 
 Documentation is at [docs.verifiabl.io](https://docs.verifiabl.io/issuer-sdk?lang=ruby). To build and test the gems, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
+## Security
+
+[SECURITY.md](SECURITY.md) tells you how to report a vulnerability.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

@@ -29,8 +29,8 @@ class TokenStoreIntegrationTest < Minitest::Test
     waiter_transport = FakeTransport.new
     store = ActiveSupport::Cache::MemoryStore.new
     fetcher = build_client(fetcher_transport, token_store: store)
-    assert fetcher.instance_variable_get(:@shared_token_store).claim_fetch(2)
-    waiter = build_client(waiter_transport, token_store: store, sleeper: ->(_seconds) { fetcher.send(:fetch_and_share_token, deadline) })
+    assert api_transport(fetcher).instance_variable_get(:@token_store).claim_fetch(2)
+    waiter = build_client(waiter_transport, token_store: store, sleeper: ->(_seconds) { fetch_and_share(fetcher) })
 
     register(waiter)
 
@@ -47,8 +47,8 @@ class TokenStoreIntegrationTest < Minitest::Test
     fetcher_transport = FakeTransport.new
     waiter_transport = FakeTransport.new
     fetcher = build_client(fetcher_transport, token_store: redis_store(url: redis_url, namespace: namespace))
-    assert fetcher.instance_variable_get(:@shared_token_store).claim_fetch(2)
-    fetch_once = ->(_seconds) { fetcher.send(:fetch_and_share_token, deadline) if fetcher_transport.token_requests.empty? }
+    assert api_transport(fetcher).instance_variable_get(:@token_store).claim_fetch(2)
+    fetch_once = ->(_seconds) { fetch_and_share(fetcher) if fetcher_transport.token_requests.empty? }
     store = redis_store(url: redis_url, namespace: namespace)
     waiter = build_client(waiter_transport, token_store: store, sleeper: fetch_once)
 
@@ -127,6 +127,20 @@ class TokenStoreIntegrationTest < Minitest::Test
     clear(namespace)
   end
 
+  # Only the claimant retries a failed token request; the others keep
+  # waiting on its claim.
+  def test_workers_that_start_together_wait_for_the_claimants_token_retry
+    skip_without_redis_or_fork
+    namespace = unique_namespace
+
+    requests = run_workers(16, namespace, token_failures: [[503, {}]])
+
+    assert_equal 2, requests.sum
+    assert_equal [2], requests.reject(&:zero?)
+  ensure
+    clear(namespace)
+  end
+
   def test_a_redis_entry_expires_with_its_token
     skip_without_redis_or_fork
     namespace = unique_namespace
@@ -153,8 +167,8 @@ class TokenStoreIntegrationTest < Minitest::Test
 
   # Each worker is a forked process with its own client and store
   # connection, sharing only the Redis server. It reports its token requests.
-  def run_workers(count, namespace, token_delay: 0)
-    readers = Array.new(count) { fork_worker(namespace, token_delay) }
+  def run_workers(count, namespace, **transport_options)
+    readers = Array.new(count) { fork_worker(namespace, **transport_options) }
     Process.waitall
     readers.map do |reader|
       result = reader.read
@@ -163,11 +177,11 @@ class TokenStoreIntegrationTest < Minitest::Test
     end
   end
 
-  def fork_worker(namespace, token_delay)
+  def fork_worker(namespace, **transport_options)
     reader, writer = IO.pipe
     fork do
       reader.close
-      transport = FakeTransport.new(token_delay: token_delay)
+      transport = FakeTransport.new(**transport_options)
       register(build_client(transport, token_store: redis_store(url: redis_url, namespace: namespace)))
       writer.write(transport.token_requests.length.to_s)
     rescue => error

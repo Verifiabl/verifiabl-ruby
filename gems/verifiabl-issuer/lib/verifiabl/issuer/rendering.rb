@@ -19,7 +19,8 @@ module Verifiabl
       FINDER_SIZE = 7
       IDEAL_MODULE_PX = 4
       MIN_MODULE_PX = 3
-      NAVY = "#010A4F"
+      # Figma brand-blue-dark.
+      VERTICAL_HEADER_FILL = "#053774"
       FULL_ERROR_CORRECTION_LADDER = %i[q m l].freeze
 
       SvgResult = Data.define(:svg, :width, :height, :content, :error_correction_level, :qr_version, :module_px, :degraded)
@@ -255,7 +256,7 @@ module Verifiabl
       private_class_method :rounded_rect_left
 
       def render_vertical_frame
-        header = %(<path d="M0 8C0 3.58172 3.58172 0 8 0H88C92.4183 0 96 3.58172 96 8V47H0V8Z" fill="#{NAVY}"/>) + render_header
+        header = %(<path d="M0 6C0 2.68629 2.68629 0 6 0H90C93.3137 0 96 2.68629 96 6V47H0V6Z" fill="#{VERTICAL_HEADER_FILL}"/>) + render_header
         %(<rect x="0" y="39" width="96" height="111" fill="#FFFFFF"/>) + header
       end
       private_class_method :render_vertical_frame

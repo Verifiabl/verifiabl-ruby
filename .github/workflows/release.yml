@@ -41,7 +41,7 @@ jobs:
         with:
           ref: ${{ github.event.release.tag_name }}
           persist-credentials: false
-      - uses: ruby/setup-ruby@651ff0d62c5c79bed6d53ec518387aae20e72c1a # v1.329.0
+      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           ruby-version: "3.3"
           bundler-cache: true
@@ -71,7 +71,7 @@ jobs:
       # Mint OIDC credentials only after validation, tests, build, inspection,
       # the isolated packed-gem consumer check, and attestation have completed.
       - name: Configure RubyGems trusted-publishing credentials
-        uses: rubygems/configure-rubygems-credentials@dc5a8d8553e6ee01fc26761a49e99e733d17954a # v2.1.0
+        uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
       - name: Publish the already-inspected gem
         run: gem push "artifacts/verifiabl-issuer-${VERSION}.gem"
 

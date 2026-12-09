@@ -145,7 +145,7 @@ class ClientTest < Minitest::Test
       else
         Verifiabl::Issuer::Client::Response.new(
           status: 409,
-          headers: {"request-id" => "request-1"},
+          headers: {"X-Request-Id" => "request-1"},
           body: JSON.generate(code: "IV_REUSED", error: "already used")
         )
       end
@@ -219,6 +219,29 @@ class ClientTest < Minitest::Test
     assert_equal [2], sleeps
   end
 
+  def test_reports_the_last_attempts_request_id
+    request_ids = %w[req_first req_last]
+    transport = lambda do |**request|
+      if request.fetch(:url).include?("/oauth/token")
+        response(200, access_token: "token", expires_in: 3600)
+      else
+        Verifiabl::Issuer::Client::Response.new(status: 503, headers: {"X-Request-Id" => request_ids.shift}, body: "")
+      end
+    end
+    client = build_client(transport, max_retries: 1, sleeper: ->(_seconds) {})
+
+    error = assert_raises(Verifiabl::Issuer::ApiError) do
+      client.register_non_pii(verifiabl_reference: "AbCdEfGhIjKlMnOpQrStUv", **registration)
+    end
+    assert_equal "req_last", error.request_id
+    assert_empty request_ids
+  end
+
+  def test_reads_only_the_x_request_id_header
+    headers = {"request-id" => "req_other", "x-verifiabl-request-id" => "req_other"}
+    assert_nil Verifiabl::Issuer::Client.request_id(headers)
+  end
+
   def test_does_not_retry_non_idempotent_registration_after_server_error
     api_calls = 0
     transport = lambda do |**request|
@@ -278,7 +301,7 @@ class ClientTest < Minitest::Test
 
     client = Verifiabl::Issuer::Client.new(configuration, transport: transport)
 
-    assert_same transport, client.instance_variable_get(:@transport)
+    assert_same transport, api_transport(client).instance_variable_get(:@adapter)
   end
 
   def test_rejects_internal_runtime_dependency_keywords
@@ -364,19 +387,24 @@ class ClientTest < Minitest::Test
     assert_equal [3], sleeps
   end
 
-  def test_deadline_exhaustion_stops_before_retry
+  def test_a_retry_that_would_pass_the_deadline_ends_with_the_last_response
     elapsed = 0.0
+    api_calls = 0
     client = build_client(lambda do |**request|
       if request.fetch(:url).include?("/oauth/token")
         response(200, access_token: "token", expires_in: 3600)
       else
-        response(503, code: "UNAVAILABLE")
+        api_calls += 1
+        response(503, code: "UNAVAILABLE", error: "Try again later")
       end
     end, timeout: 0.2, monotonic_clock: -> { elapsed }, sleeper: ->(seconds) { elapsed += seconds })
 
-    assert_raises(Verifiabl::Issuer::TimeoutError) do
+    error = assert_raises(Verifiabl::Issuer::ApiError) do
       client.register_non_pii(verifiabl_reference: "AbCdEfGhIjKlMnOpQrStUv", **registration)
     end
+    assert_equal 503, error.status
+    assert_equal 1, api_calls
+    assert_equal 0.0, elapsed
   end
 
   def test_transport_receives_remaining_budget_without_async_timeout
@@ -444,7 +472,9 @@ class ClientTest < Minitest::Test
           response(200, access_token: "token", expires_in: 3600)
         end)
 
-        assert_raises(Verifiabl::Issuer::TimeoutError) { client.register_non_pii(**registration) }
+        expected = during_auth ? Verifiabl::Issuer::AuthError : Verifiabl::Issuer::TimeoutError
+        error = assert_raises(expected) { client.register_non_pii(**registration) }
+        assert_nil error.status if during_auth
         assert_equal(during_auth ? 1 : 2, calls)
       end
     end
@@ -455,14 +485,14 @@ class ClientTest < Minitest::Test
       elapsed = 0.0
       client = build_client(->(**) { flunk "must not request while waiting for token lock" },
         timeout: 0.05, monotonic_clock: -> { elapsed }, sleeper: ->(seconds) { elapsed += seconds })
-      mutex = client.instance_variable_get(:@token_mutex)
+      mutex = api_transport(client).instance_variable_get(:@token_mutex)
       mutex.lock
       begin
         assert_raises(Verifiabl::Issuer::TimeoutError) do
           if operation == :access_token
-            client.send(:access_token, 0.05)
+            api_transport(client).send(:access_token, 0.05, Verifiabl::Issuer::Transport::RetryBudget.new(0))
           else
-            client.send(:invalidate_token, "token", 0.05)
+            api_transport(client).send(:invalidate_token, "token", 0.05)
           end
         end
         assert_operator elapsed, :>=, 0.05
@@ -641,7 +671,7 @@ class ClientTest < Minitest::Test
       else
         Verifiabl::Issuer::Client::Response.new(
           status: 200,
-          headers: {"x-verifiabl-request-id" => "req_hook"},
+          headers: {"X-Request-Id" => "req_hook"},
           body: JSON.generate(verifiabl_reference: "AbCdEfGhIjKlMnOpQrStUv")
         )
       end

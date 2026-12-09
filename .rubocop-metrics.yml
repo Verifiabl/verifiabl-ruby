@@ -6,6 +6,7 @@ AllCops:
   SuggestExtensions: false
   Exclude:
     - "gems/*/test/**/*"
+    - "shared/test/**/*"
     - "vendor/**/*"
 
 Metrics/AbcSize:

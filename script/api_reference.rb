@@ -187,7 +187,6 @@ module ApiReference
     forbidden_prefixes = %w[
       Verifiabl::Issuer::Base32
       Verifiabl::Issuer::FrameAssets
-      Verifiabl::Issuer::Instrumentation
       Verifiabl::Issuer::Pii
       Verifiabl::Issuer::PiiTextProfile
       Verifiabl::Issuer::Payload::ScanUrlParts
@@ -196,6 +195,7 @@ module ApiReference
       Verifiabl::Issuer::Qr::Result
       Verifiabl::Issuer::RenderingAssets
       Verifiabl::Issuer::Serialization
+      Verifiabl::Issuer::Transport
       Verifiabl::Issuer::Validation
     ]
     non_public = paths.select do |path|

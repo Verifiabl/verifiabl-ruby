@@ -17,7 +17,7 @@ class HorizontalRenderingTest < Minitest::Test
     assert_includes svg.svg, 'viewBox="0 0 188 96"'
     assert_includes svg.svg, '<rect x="0" y="0" width="103" height="96" fill="#FFFFFF"/>'
     assert_includes svg.svg, '<g transform="translate(103 0)">'
-    assert_includes svg.svg, 'fill="#EDEFFF"'
+    assert_includes svg.svg, 'fill="#D2E6FF"'
     assert_includes svg.svg, "translate(0.5 0) scale(1.2)"
     assert_includes svg.svg, '<g transform="translate(0 0)"><g shape-rendering="crispEdges">'
     refute_includes svg.svg, "opacity="
