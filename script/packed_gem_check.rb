@@ -57,6 +57,9 @@ Dir.mktmpdir("verifiabl-packed-gem-") do |directory|
       abort "signatures were not packed" unless File.file?(File.join(spec.full_gem_path, "sig/verifiabl-issuer.rbs"))
       abort "frame assets were not packed" unless File.file?(File.join(spec.full_gem_path, "lib/verifiabl/issuer/assets/frame-720.vfr1"))
       abort "Rails loaded eagerly" if defined?(Rails)
+      abort "shared transport was not packed" unless File.file?(File.join(spec.full_gem_path, "lib/verifiabl/issuer/transport/api_transport.rb"))
+      abort "shared transport is not in the gem's namespace" unless defined?(Verifiabl::Issuer::Transport::ApiTransport)
+      abort "shared transport kept its source namespace" if defined?(VerifiablTransport)
     RUBY
   ]
   checks.each do |source|

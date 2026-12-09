@@ -105,14 +105,18 @@ end
 ```
 
 The adapter receives `method:`, `url:`, `headers:`, `body:` (serialized JSON), and `timeout:`
-(remaining seconds), for both OAuth and issuer requests. The OAuth token request gets at most
-10 seconds. Return an object with integer `status`,
+(remaining seconds), for both OAuth and issuer requests. The OAuth token request, its retries
+included, gets at most 10 seconds, and runs in a thread of its own so that it can outlive the call
+that started it. Return an object with integer `status`,
 `headers` (prefer lowercase keys), and string `body` readers. Adapters own their I/O and
 pool-acquisition timeouts, failed-connection cleanup, and must not retry non-idempotent calls.
 For a **strict total deadline**, bring an adapter that bounds DNS, pool waits, TLS, writes, headers,
 and the complete body by the remaining `timeout:` budget (including trickling responses). The SDK
 cannot forcibly interrupt arbitrary blocking adapter code. Native `Timeout::Error` subclasses
-become SDK `TimeoutError`; socket/I/O failures become SDK errors. The application owns adapter
+become SDK `TimeoutError`, or `AuthError` with no status on the OAuth token request. On issuer requests, socket, I/O, TLS and HTTP protocol failures
+become SDK `TransportError` and follow the retry policy. On the OAuth token request they are
+retried like a 408, 429 or 5xx, within the same `max_retries`, and raise `AuthError` once no retry
+is left. The application owns adapter
 shutdown, thread safety, and post-fork recreation.
 
 ## Support

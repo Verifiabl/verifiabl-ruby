@@ -273,8 +273,17 @@
           "access": "read",
           "signature": "attr_reader request_id: String?",
           "documentation": {
-            "summary": "Returns the value of attribute request_id.",
-            "tags": []
+            "summary": "",
+            "tags": [
+              {
+                "name": "return",
+                "text": "the response's +X-Request-Id+, from the last\nattempt when the call was retried. Quote it to Verifiabl support.",
+                "types": [
+                  "String",
+                  "nil"
+                ]
+              }
+            ]
           }
         },
         {

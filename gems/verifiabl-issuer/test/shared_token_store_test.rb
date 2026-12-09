@@ -205,7 +205,7 @@ class SharedTokenStoreTest < Minitest::Test
 
     now += 3600 - 30
     claim_fetch(fetcher)
-    waiter = worker(waiter_transport, store, clock: clock, sleeper: ->(_seconds) { fetcher.send(:fetch_and_share_token, deadline) })
+    waiter = worker(waiter_transport, store, clock: clock, sleeper: ->(_seconds) { fetch_and_share(fetcher) })
     register(waiter)
 
     assert_equal 2, fetcher_transport.token_requests.length
@@ -219,7 +219,7 @@ class SharedTokenStoreTest < Minitest::Test
     store = FakeStore.new
     fetcher = worker(fetcher_transport, store)
     claim_fetch(fetcher)
-    waiter = worker(waiter_transport, store, sleeper: ->(_seconds) { fetcher.send(:fetch_and_share_token, deadline) })
+    waiter = worker(waiter_transport, store, sleeper: ->(_seconds) { fetch_and_share(fetcher) })
 
     register(waiter)
 
@@ -244,7 +244,7 @@ class SharedTokenStoreTest < Minitest::Test
     claim_fetch(claimant)
 
     register(renewing)
-    claimant.send(:fetch_and_share_token, deadline)
+    fetch_and_share(claimant)
     register(renewing)
 
     assert_empty sleeps
@@ -268,6 +268,74 @@ class SharedTokenStoreTest < Minitest::Test
     assert_equal ["Bearer token-1"], transport.authorizations
   end
 
+  def test_the_claimant_retries_a_failed_token_request_while_others_wait
+    fetcher_transport = FakeTransport.new(token_failures: [[503, {}]])
+    waiter_transport = FakeTransport.new
+    store = FakeStore.new
+    fetcher = worker(fetcher_transport, store, sleeper: ->(_seconds) {})
+    claim_fetch(fetcher)
+    fetch_once = ->(_seconds) { fetch_and_share(fetcher, max_retries: 2) if fetcher_transport.token_requests.empty? }
+    waiter = worker(waiter_transport, store, sleeper: fetch_once)
+
+    register(waiter)
+
+    assert_equal 2, fetcher_transport.token_requests.length
+    assert_empty waiter_transport.token_requests
+    assert_equal ["Bearer token-2"], waiter_transport.authorizations
+  end
+
+  # The claim lasts TOKEN_FETCH_TIMEOUT_SECONDS. A retry whose wait would
+  # end after it is skipped, so no other process can claim mid-retry.
+  def test_token_retries_end_before_the_claim_lapses
+    [[4, [0, 4, 8], nil], [6, [0, 6], 503]].each do |retry_after, request_times, failure_status|
+      elapsed = 0.0
+      times = []
+      transport = FakeTransport.new(token_failures: [[503, {"retry-after" => retry_after.to_s}]] * 2)
+      timed = lambda do |**request|
+        times << elapsed if request.fetch(:url).include?("/oauth/token")
+        transport.call(**request)
+      end
+      store = FakeStore.new
+      client = worker(timed, store, monotonic_clock: -> { elapsed }, sleeper: ->(seconds) { elapsed += seconds })
+
+      if failure_status
+        error = assert_raises(Verifiabl::Issuer::AuthError) { register(client) }
+        assert_equal failure_status, error.status
+      else
+        register(client)
+      end
+
+      claim_key = store.entries.keys.find { |key| !store.tokens.key?(key) }
+      assert_equal request_times, times
+      assert_operator times.last, :<, store.expiries.fetch(claim_key)
+    end
+  end
+
+  # A claimant that fails leaves its claim to lapse. A waiting process keeps
+  # waiting, then claims the next fetch itself.
+  def test_a_worker_claims_the_fetch_after_the_claimant_fails
+    fetcher_transport = FakeTransport.new(token_failures: [[401, {}]])
+    waiter_transport = FakeTransport.new
+    store = FakeStore.new
+    fetcher = worker(fetcher_transport, store)
+    claim_fetch(fetcher)
+    elapsed = 0.0
+    sleeper = lambda do |seconds|
+      if fetcher_transport.token_requests.empty?
+        assert_raises(Verifiabl::Issuer::AuthError) { fetch_and_share(fetcher, max_retries: 2) }
+      end
+      elapsed += seconds
+      store.expire_claims if elapsed > 1.9
+    end
+    waiter = worker(waiter_transport, store, monotonic_clock: -> { elapsed }, sleeper: sleeper)
+
+    register(waiter)
+
+    assert_equal 1, fetcher_transport.token_requests.length
+    assert_equal 1, waiter_transport.token_requests.length
+    assert_equal ["Bearer token-1"], waiter_transport.authorizations
+  end
+
   # A claim that outlives its fetch must expire before a one-minute token is
   # due, 30 seconds after the fetch.
   def test_a_claim_lasts_as_long_as_the_token_request
@@ -276,7 +344,7 @@ class SharedTokenStoreTest < Minitest::Test
     register(worker(FakeTransport.new(expires_in: 60), store, timeout: 120))
 
     claim_key = store.entries.keys.find { |key| !store.tokens.key?(key) }
-    assert_equal Verifiabl::Issuer::Client::TOKEN_FETCH_TIMEOUT_SECONDS, store.expiries.fetch(claim_key)
+    assert_equal Verifiabl::Issuer::Transport::ApiTransport::TOKEN_FETCH_TIMEOUT_SECONDS, store.expiries.fetch(claim_key)
   end
 
   # Each store call here takes a second. The claim and the token request
@@ -373,7 +441,7 @@ class SharedTokenStoreTest < Minitest::Test
 
     register(waiter)
 
-    assert_in_delta Verifiabl::Issuer::Client::SHARED_FETCH_POLL_SECONDS, elapsed
+    assert_in_delta Verifiabl::Issuer::Transport::ApiTransport::SHARED_FETCH_POLL_SECONDS, elapsed
     assert_equal ["Bearer token-1"], transport.authorizations
     assert_equal %i[read claim claim], events.map { |event| event.fetch(:token_store) }
   end
@@ -496,6 +564,6 @@ class SharedTokenStoreTest < Minitest::Test
   end
 
   def claim_fetch(client)
-    assert client.instance_variable_get(:@shared_token_store).claim_fetch(2)
+    assert api_transport(client).instance_variable_get(:@token_store).claim_fetch(2)
   end
 end

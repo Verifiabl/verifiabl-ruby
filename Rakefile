@@ -23,7 +23,12 @@ Rake::TestTask.new do |task|
     task.libs << "#{root}/lib"
     task.libs << "#{root}/test"
   end
-  task.pattern = "gems/*/test/**/*_test.rb"
+  task.test_files = FileList["gems/*/test/**/*_test.rb", "shared/test/**/*_test.rb"]
+end
+
+desc "Check the gems' copies of the shared transport"
+task :shared_transport do
+  sh "ruby script/sync_transport.rb --check"
 end
 
 desc "Check the generated public API reference"
@@ -31,4 +36,4 @@ task :api_reference do
   sh "ruby script/api_reference.rb --check"
 end
 
-task default: %i[standard metrics test rbs:validate api_reference]
+task default: %i[shared_transport standard metrics test rbs:validate api_reference]

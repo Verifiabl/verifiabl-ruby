@@ -2,6 +2,51 @@
 
 All notable changes to the Verifiabl Ruby SDK will be documented in this file.
 
+## [Unreleased]
+
+## [1.3.0] - 2026-12-09
+
+### Changed
+
+- Branded barcodes use updated brand colours, with smaller corner radii.
+  `build_barcode_svg` and `build_barcode_png` output is different from
+  1.2.0. QR modules, sizes, quiet zone and error correction do not change.
+- The client retries the OAuth token request on 408, 429, 5xx and network
+  faults. These retries count against `max_retries` and `timeout`. With
+  `token_store:`, only the process that holds the fetch claim retries, and
+  other processes wait for it.
+- The client skips a retry if its wait would end after `timeout`. The call
+  raises the last error, for example `ApiError` or `TransportError`. Before,
+  it waited and raised `TimeoutError`.
+- If the adapter times out the token request, waiting calls raise `AuthError`
+  with no status. Before, they raised `TimeoutError`.
+- TLS failures and malformed HTTP responses from the default transport raise
+  `TransportError` on issuer requests, and the client retries them. On the
+  token request they raise `AuthError`. Before, they raised the original
+  error, for example `OpenSSL::SSL::SSLError`.
+- `request_id` comes only from the `X-Request-Id` header. Give it to
+  Verifiabl support.
+- `token_url` accepts `auth.staging.verifiabl.io`, and `*.localhost` names
+  for development.
+
+### Fixed
+
+- If the token endpoint does not respond, concurrent calls share one token
+  request. The client gives it a 10-second budget and passes the budget to the
+  adapter as `timeout:`. The adapter enforces its I/O timeouts, so the client
+  does not stop the request itself. With `token_store:`, the fetch claim lasts
+  10 seconds.
+- If the connection closes before the body reaches its `Content-Length`, the
+  client treats it as a network fault. Before, it used the short body.
+- TLS and protocol error messages name only the error class. Before, the
+  message could contain bytes from the response.
+- The client rejects an access token that is not visible ASCII, with
+  `AuthError`. Before, the client put it in the `Authorization` header, where
+  it could split or corrupt the header.
+- An `issuer_base_url` or `token_url` that cannot be parsed raises
+  `ArgumentError` with no cause. Before, the cause could contain the URL and
+  its credentials.
+
 ## [1.2.0] - 2026-11-03
 
 ### Added

@@ -9,7 +9,7 @@ class ClientLifecycleTest < Minitest::Test
     skip "fork is unavailable" unless Process.respond_to?(:fork)
 
     client = client_with_successful_transport
-    mutex = client.instance_variable_get(:@token_mutex)
+    mutex = api_transport(client).instance_variable_get(:@token_mutex)
     locked = Queue.new
     release = Queue.new
     holder = Thread.new do
@@ -66,7 +66,7 @@ class ClientLifecycleTest < Minitest::Test
     child_pid = fork do
       reader.close
       client.register_non_pii(verifiabl_reference: "AbCdEfGhIjKlMnOpQrStUv", **registration)
-      writer.write(client.send(:backoff, 3).to_s)
+      writer.write(api_transport(client).send(:backoff, 3).to_s)
       writer.close
       exit! 0
     end
