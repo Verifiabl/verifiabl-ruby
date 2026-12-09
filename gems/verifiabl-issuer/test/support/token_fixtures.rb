@@ -12,7 +12,9 @@ module TokenFixtures
     # rejected_tokens: access tokens the issuer API answers with a 401.
     # expires_in: the lifetime, in seconds, of each token it issues.
     # token_delay: seconds each token request takes, for a slow endpoint.
-    def initialize(rejected_tokens: [], expires_in: 3600, token_delay: 0)
+    # token_failures: [status, headers] answers to the first token requests.
+    def initialize(rejected_tokens: [], expires_in: 3600, token_delay: 0, token_failures: [])
+      @token_failures = token_failures.dup
       @mutex = Mutex.new
       @token_requests = []
       @authorizations = []
@@ -35,15 +37,17 @@ module TokenFixtures
 
     def token_response(body)
       sleep(@token_delay) if @token_delay.positive?
-      number = @mutex.synchronize do
+      number, failure = @mutex.synchronize do
         @token_requests << JSON.parse(body)
-        @token_requests.length
+        [@token_requests.length, @token_failures.shift]
       end
+      return respond(failure.first, {}, failure.last) if failure
+
       respond(200, access_token: "token-#{number}", token_type: "Bearer", expires_in: @expires_in)
     end
 
-    def respond(status, body)
-      Verifiabl::Issuer::Client::Response.new(status: status, headers: {}, body: JSON.generate(body))
+    def respond(status, body, headers = {})
+      Verifiabl::Issuer::Client::Response.new(status: status, headers: headers, body: JSON.generate(body))
     end
   end
 
@@ -82,7 +86,7 @@ module TokenFixtures
     private
 
     def fetch_claim?(key)
-      key.end_with?(Verifiabl::Issuer::SharedTokenStore::FETCH_CLAIM_SUFFIX)
+      key.end_with?(Verifiabl::Issuer::Transport::SharedTokenStore::FETCH_CLAIM_SUFFIX)
     end
   end
 
@@ -171,6 +175,12 @@ module TokenFixtures
 
   def deadline
     Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+  end
+
+  # Runs the token fetch of a process that holds the fetch claim.
+  def fetch_and_share(client, max_retries: 0)
+    budget = Verifiabl::Issuer::Transport::RetryBudget.new(max_retries)
+    api_transport(client).send(:fetch_and_share_token, deadline, budget)
   end
 
   def registration

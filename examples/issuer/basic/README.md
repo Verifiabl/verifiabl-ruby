@@ -9,10 +9,10 @@ sends plaintext PII. They support Ruby 3.3 and newer.
 
 ## Setup
 
-After the stable 1.2.0 release is published, install it from RubyGems:
+Install the published gem from RubyGems:
 
 ```sh
-gem install verifiabl-issuer --version 1.2.0
+gem install verifiabl-issuer --version 1.3.0
 cd examples/issuer/basic
 bundle install
 ```

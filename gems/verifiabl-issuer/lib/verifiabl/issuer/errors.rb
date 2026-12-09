@@ -5,7 +5,11 @@ module Verifiabl
     class Error < StandardError; end
 
     class ApiError < Error
-      attr_reader :status, :code, :body, :request_id
+      attr_reader :status, :code, :body
+
+      # @return [String, nil] the response's +X-Request-Id+, from the last
+      #   attempt when the call was retried. Quote it to Verifiabl support.
+      attr_reader :request_id
 
       def self.valid_body?(body)
         body.is_a?(Hash) && body["code"].is_a?(String) && body["error"].is_a?(String)
