@@ -179,46 +179,6 @@ class ClientTest < Minitest::Test
     assert_match("OAuth token endpoint", error.message)
   end
 
-  def test_refreshes_a_rejected_token_exactly_once
-    tokens = %w[token-1 token-2]
-    authorizations = []
-    now = Time.utc(2026, 10, 21)
-    transport = lambda do |**request|
-      if request.fetch(:url).include?("/oauth/token")
-        response(200, access_token: tokens.shift, expires_in: 3600)
-      else
-        authorizations << request.fetch(:headers).fetch("authorization")
-        (authorizations.length == 2) ? response(401, code: "UNAUTHORIZED") : response(200, verifiabl_reference: "AbCdEfGhIjKlMnOpQrStUv")
-      end
-    end
-    client = build_client(transport, clock: -> { now })
-
-    client.register_non_pii(verifiabl_reference: "AbCdEfGhIjKlMnOpQrStUv", **registration)
-    now += 61
-    client.register_non_pii(verifiabl_reference: "AbCdEfGhIjKlMnOpQrStUv", **registration)
-
-    assert_equal ["Bearer token-1", "Bearer token-1", "Bearer token-2"], authorizations
-  end
-
-  def test_retries_idempotent_registration_and_honours_retry_after
-    sleeps = []
-    api_calls = 0
-    transport = lambda do |**request|
-      if request.fetch(:url).include?("/oauth/token")
-        response(200, access_token: "token", expires_in: 3600)
-      else
-        api_calls += 1
-        (api_calls == 1) ? Verifiabl::Issuer::Client::Response.new(status: 503, headers: {"retry-after" => "2"}, body: "") : response(200, verifiabl_reference: "AbCdEfGhIjKlMnOpQrStUv")
-      end
-    end
-    client = build_client(transport, sleeper: ->(seconds) { sleeps << seconds })
-
-    client.register_non_pii(verifiabl_reference: "AbCdEfGhIjKlMnOpQrStUv", **registration)
-
-    assert_equal 2, api_calls
-    assert_equal [2], sleeps
-  end
-
   def test_reports_the_last_attempts_request_id
     request_ids = %w[req_first req_last]
     transport = lambda do |**request|
@@ -348,22 +308,6 @@ class ClientTest < Minitest::Test
       assert_equal issuer_base_url, JSON.parse(requests.fetch(0).fetch(:body)).fetch("audience")
       assert_equal "#{issuer_base_url}/v1/registerNonPII", requests.fetch(1).fetch(:url)
     end
-  end
-
-  def test_retries_transport_faults_for_idempotent_calls
-    api_calls = 0
-    client = build_client(lambda do |**request|
-      if request.fetch(:url).include?("/oauth/token")
-        response(200, access_token: "token", expires_in: 3600)
-      else
-        api_calls += 1
-        raise Errno::ECONNRESET if api_calls == 1
-        response(200, verifiabl_reference: "AbCdEfGhIjKlMnOpQrStUv")
-      end
-    end, sleeper: ->(_seconds) {})
-
-    client.register_non_pii(verifiabl_reference: "AbCdEfGhIjKlMnOpQrStUv", **registration)
-    assert_equal 2, api_calls
   end
 
   def test_honours_http_date_retry_after

@@ -4,6 +4,16 @@ All notable changes to the Verifiabl Ruby SDK will be documented in this file.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-17
+
+### Added
+
+- `nz.payslip.v2` payslips take `non_taxable_allowances`, for allowances that
+  are not taxable and are not reimbursing payments. They are not part of
+  `gross`.
+- `ApiError` and `AuthError` have `retry_after`, the delay in seconds that the
+  server asked for in `Retry-After`.
+
 ## [1.3.0] - 2026-12-09
 
 ### Changed

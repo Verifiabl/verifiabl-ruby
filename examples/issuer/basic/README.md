@@ -12,7 +12,7 @@ sends plaintext PII. They support Ruby 3.3 and newer.
 Install the published gem from RubyGems:
 
 ```sh
-gem install verifiabl-issuer --version 1.3.0
+gem install verifiabl-issuer --version 1.4.0
 cd examples/issuer/basic
 bundle install
 ```

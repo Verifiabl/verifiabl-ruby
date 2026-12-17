@@ -287,6 +287,27 @@
           }
         },
         {
+          "path": "Verifiabl::Issuer::ApiError#retry_after",
+          "name": "retry_after",
+          "kind": "attribute",
+          "scope": "instance",
+          "access": "read",
+          "signature": "attr_reader retry_after: Numeric?",
+          "documentation": {
+            "summary": "",
+            "tags": [
+              {
+                "name": "return",
+                "text": "wait the server asked for in +Retry-After+, in\nseconds. Nil if absent or unusable. Does not mean the request is safe\nto retry.",
+                "types": [
+                  "Numeric",
+                  "nil"
+                ]
+              }
+            ]
+          }
+        },
+        {
           "path": "Verifiabl::Issuer::ApiError#status",
           "name": "status",
           "kind": "attribute",
@@ -311,6 +332,27 @@
         "tags": []
       },
       "members": [
+        {
+          "path": "Verifiabl::Issuer::AuthError#retry_after",
+          "name": "retry_after",
+          "kind": "attribute",
+          "scope": "instance",
+          "access": "read",
+          "signature": "attr_reader retry_after: Numeric?",
+          "documentation": {
+            "summary": "",
+            "tags": [
+              {
+                "name": "return",
+                "text": "wait the token endpoint asked for in\n+Retry-After+, in seconds. Nil if absent or unusable. Does not mean a\nretry will succeed.",
+                "types": [
+                  "Numeric",
+                  "nil"
+                ]
+              }
+            ]
+          }
+        },
         {
           "path": "Verifiabl::Issuer::AuthError#status",
           "name": "status",

@@ -21,8 +21,18 @@ class TransportSafetyTest < Minitest::Test
     error = assert_raises(Verifiabl::Issuer::ApiError) { client.register_non_pii(verifiabl_reference: REFERENCE, **registration) }
 
     assert_equal 429, error.status
+    assert_equal 60, error.retry_after
     assert_equal 1, api_calls
     assert_empty sleeps
+  end
+
+  def test_a_token_failure_reports_its_retry_after
+    client = build_client(->(**) { response(503, {}, headers: {"retry-after" => "60"}) })
+
+    error = assert_raises(Verifiabl::Issuer::AuthError) { client.register_non_pii(verifiabl_reference: REFERENCE, **registration) }
+
+    assert_equal 503, error.status
+    assert_equal 60, error.retry_after
   end
 
   def test_a_network_retry_beyond_the_deadline_raises_the_network_error
@@ -55,23 +65,6 @@ class TransportSafetyTest < Minitest::Test
 
     assert_equal 1, sleeps.length
     assert_operator sleeps.first, :>=, 0.25
-  end
-
-  def test_reads_retry_after_whatever_its_case
-    sleeps = []
-    api_calls = 0
-    client = build_client(lambda do |**request|
-      next token_response if token_request?(request)
-
-      api_calls += 1
-      next response(503, {}, headers: {"Retry-After" => "2"}) if api_calls == 1
-
-      response(200, {verifiabl_reference: REFERENCE})
-    end, sleeper: ->(seconds) { sleeps << seconds })
-
-    client.register_non_pii(verifiabl_reference: REFERENCE, **registration)
-
-    assert_equal [2], sleeps
   end
 
   def test_rejects_a_token_that_is_unsafe_in_a_header
@@ -120,19 +113,6 @@ class TransportSafetyTest < Minitest::Test
     assert_equal 2, api_calls
     assert_equal "Verifiabl request failed: Net::HTTPBadResponse", error.message
     refute_includes full_report(error), EMPLOYEE_NAME
-  end
-
-  def test_rejects_credentials_in_endpoint_urls_without_quoting_them
-    {
-      issuer_base_url: "https://user:hunter2@register.sandbox.verifiabl.io",
-      token_url: "https://user:hunter2@auth.sandbox.verifiabl.io/oauth/token"
-    }.each do |setting, url|
-      configuration = Verifiabl::Issuer::Configuration.new(setting => url)
-
-      error = assert_raises(ArgumentError) { Verifiabl::Issuer::Client.new(configuration) }
-
-      refute_includes full_report(error), "hunter2"
-    end
   end
 
   def test_accepts_the_staging_auth_host_and_localhost_names

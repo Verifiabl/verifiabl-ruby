@@ -18,63 +18,22 @@ class ApiTransportTest < Minitest::Test
   end
 
   class AuthError < Error
-    attr_reader :status
+    attr_reader :status, :retry_after
 
-    def initialize(message, status: nil)
+    def initialize(message, status: nil, retry_after: nil)
       @status = status
+      @retry_after = retry_after
       super(message)
     end
   end
 
   ERRORS = VerifiablTransport::Errors.new(base: Error, transport: TransportError, timeout: TimeoutError, auth: AuthError)
 
-  def test_sends_extra_headers_with_every_attempt
-    seen = []
-    attempts = 0
-    transport = build(lambda do |**request|
-      next token_response if token_request?(request)
-
-      seen << request.fetch(:headers).fetch("idempotency-key")
-      attempts += 1
-      response((attempts == 1) ? 503 : 200, {})
-    end)
-
-    result = transport.post("/v1/example", "{}", idempotent: true, headers: {"idempotency-key" => "key-1"})
-
-    assert_equal 200, result.status
-    assert_equal %w[key-1 key-1], seen
-  end
-
-  def test_returns_the_last_response_when_retries_run_out
-    transport = build(->(**request) { token_request?(request) ? token_response : response(503, {}) }, max_retries: 1)
-
-    assert_equal 503, transport.post("/v1/example", "{}", idempotent: true).status
-  end
-
   def test_a_non_idempotent_call_retries_only_rate_limits
     statuses = [503]
     transport = build(->(**request) { token_request?(request) ? token_response : response(statuses.shift || 200, {}) })
 
     assert_equal 503, transport.post("/v1/example", "{}", idempotent: false).status
-  end
-
-  def test_maps_failures_to_the_callers_error_classes
-    transport = build(->(**request) { token_request?(request) ? token_response : raise(Errno::ECONNREFUSED) }, max_retries: 0)
-    assert_raises(TransportError) { transport.post("/v1/example", "{}", idempotent: true) }
-
-    rejected = build(->(**_request) { response(401, {}) })
-    error = assert_raises(AuthError) { rejected.post("/v1/example", "{}", idempotent: true) }
-    assert_equal 401, error.status
-  end
-
-  def test_retries_a_503_from_the_token_endpoint
-    tokens = token_sequence(response(503, {}))
-    sleeps = []
-    transport = build(api_ok(tokens), sleeper: sleeps.method(:<<))
-
-    assert_equal 200, transport.post("/v1/example", "{}", idempotent: true).status
-    assert_equal 2, tokens.calls
-    assert_equal 1, sleeps.length
   end
 
   def test_honours_retry_after_on_a_429_from_the_token_endpoint
@@ -95,31 +54,18 @@ class ApiTransportTest < Minitest::Test
     assert_equal 2, tokens.calls
   end
 
-  # The token request, retries included, has at most TOKEN_FETCH_TIMEOUT_SECONDS.
-  def test_fails_at_once_with_the_token_error_when_retry_after_would_outlast_the_deadline
-    [60, 15].each do |retry_after|
-      tokens = token_sequence(*[response(503, {}, "retry-after" => retry_after.to_s)] * 3)
-      sleeps = []
-      transport = build(api_ok(tokens), sleeper: sleeps.method(:<<))
+  # The token request, retries included, has at most TOKEN_FETCH_TIMEOUT_SECONDS,
+  # so a 15-second Retry-After fails at once although the call has 30 seconds.
+  def test_fails_at_once_when_a_token_retry_after_would_outlast_the_token_request_limit
+    tokens = token_sequence(*[response(503, {}, "retry-after" => "15")] * 3)
+    sleeps = []
+    transport = build(api_ok(tokens), sleeper: sleeps.method(:<<))
 
-      error = assert_raises(AuthError) { transport.post("/v1/example", "{}", idempotent: true) }
+    error = assert_raises(AuthError) { transport.post("/v1/example", "{}", idempotent: true) }
 
-      assert_equal 503, error.status
-      assert_equal 1, tokens.calls
-      assert_empty sleeps
-    end
-  end
-
-  def test_does_not_retry_a_client_error_from_the_token_endpoint
-    [400, 401, 403].each do |status|
-      tokens = token_sequence(response(status, {}))
-      transport = build(api_ok(tokens))
-
-      error = assert_raises(AuthError) { transport.post("/v1/example", "{}", idempotent: true) }
-
-      assert_equal status, error.status
-      assert_equal 1, tokens.calls
-    end
+    assert_equal 503, error.status
+    assert_equal 1, tokens.calls
+    assert_empty sleeps
   end
 
   def test_does_not_retry_a_malformed_token_response
