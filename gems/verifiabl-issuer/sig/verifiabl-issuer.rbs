@@ -124,6 +124,7 @@ module Verifiabl
       attr_reader code: String
       attr_reader body: Hash[String, untyped]?
       attr_reader request_id: String?
+      attr_reader retry_after: Numeric?
     end
 
     class IvReuseError < ApiError
@@ -131,6 +132,7 @@ module Verifiabl
 
     class AuthError < Error
       attr_reader status: Integer?
+      attr_reader retry_after: Numeric?
     end
 
     class TransportError < Error

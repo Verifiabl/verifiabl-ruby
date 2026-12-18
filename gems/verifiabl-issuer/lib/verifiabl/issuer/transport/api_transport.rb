@@ -78,6 +78,21 @@ module Verifiabl::Issuer::Transport
       end
     end
 
+    # The response's positive `Retry-After` in seconds, or nil.
+    def retry_after(response)
+      seconds = retry_after_seconds(Verifiabl::Issuer::Transport.header(response.headers, "retry-after"))
+      seconds if seconds&.positive?
+    end
+
+    # The JSON object in a 2xx response. The error does not quote the body,
+    # which can hold payslip values.
+    def parse_success_body(response)
+      parsed = parse_json(response.body)
+      raise @errors.transport, "Verifiabl API returned an invalid JSON response" unless parsed.is_a?(Hash)
+
+      parsed
+    end
+
     private
 
     # Waits before retrying a response and returns true, or returns false
@@ -371,11 +386,12 @@ module Verifiabl::Issuer::Transport
     end
 
     def retryable_token_failure(response)
-      TokenFailure.new(
-        error: @errors.auth.new("OAuth token request failed", status: response.status),
-        cause: nil,
-        retry_delay: positive_retry_after(response)
-      )
+      error = token_response_error("OAuth token request failed", response)
+      TokenFailure.new(error: error, cause: nil, retry_delay: error.retry_after)
+    end
+
+    def token_response_error(message, response)
+      @errors.auth.new(message, status: response.status, retry_after: retry_after(response))
     end
 
     def validate_credentials!
@@ -395,10 +411,10 @@ module Verifiabl::Issuer::Transport
     end
 
     def validate_token_response!(response, parsed)
-      raise @errors.auth.new("OAuth token request failed", status: response.status) unless response.status.between?(200, 299)
+      raise token_response_error("OAuth token request failed", response) unless response.status.between?(200, 299)
 
       valid = parsed.is_a?(Hash) && valid_access_token?(parsed) && valid_token_expiry?(parsed["expires_in"])
-      raise @errors.auth.new("OAuth token response is invalid", status: response.status) unless valid
+      raise token_response_error("OAuth token response is invalid", response) unless valid
     end
 
     def valid_access_token?(parsed)
@@ -414,12 +430,7 @@ module Verifiabl::Issuer::Transport
     # A missing, zero or past `Retry-After` waits the normal backoff, so a
     # retry never follows its failure immediately.
     def retry_delay(response, attempt)
-      positive_retry_after(response) || backoff(attempt)
-    end
-
-    def positive_retry_after(response)
-      seconds = retry_after_seconds(Verifiabl::Issuer::Transport.header(response.headers, "retry-after"))
-      seconds if seconds&.positive?
+      retry_after(response) || backoff(attempt)
     end
 
     def retry_after_seconds(value)

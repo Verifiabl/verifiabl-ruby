@@ -78,14 +78,16 @@ module Verifiabl
       end
 
       def parse_response(response)
-        parsed = parse_json(response.body)
-        if response.status.between?(200, 299)
-          raise TransportError, "Verifiabl API returned an invalid JSON response" unless parsed.is_a?(Hash)
-          return parsed
-        end
+        return @api_transport.parse_success_body(response) if response.status.between?(200, 299)
 
+        parsed = parse_json(response.body)
         error_class = (ApiError.valid_body?(parsed) && parsed["code"] == "IV_REUSED") ? IvReuseError : ApiError
-        raise error_class.new(status: response.status, body: parsed, request_id: self.class.request_id(response.headers))
+        raise error_class.new(
+          status: response.status,
+          body: parsed,
+          request_id: self.class.request_id(response.headers),
+          retry_after: @api_transport.retry_after(response)
+        )
       end
 
       def parse_json(value)

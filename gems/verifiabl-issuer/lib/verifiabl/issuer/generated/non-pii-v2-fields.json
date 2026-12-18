@@ -141,6 +141,13 @@
         "ytd_amount": "decimal"
       }
     ],
+    "non_taxable_allowances": [
+      {
+        "allowance_type": null,
+        "amount": "decimal",
+        "ytd_amount": "decimal"
+      }
+    ],
     "reimbursements": "decimal",
     "leave_balances": {
       "annual": {

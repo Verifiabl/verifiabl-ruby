@@ -47,6 +47,13 @@ class V2WireVectorsTest < Minitest::Test
         {type: "overtime", amount: "600.00", units: "10.0", rate: "60.00"}
       ],
       leave_balances: {annual: {amount: "76.50", unit: "hours"}}
+    },
+    "nz-non-taxable-allowances" => {
+      period_end: "2026-08-31", payment_date: "2026-09-04", currency: "NZD",
+      gross: "2850.00", paye: "560.00", net: "2365.30",
+      earnings: [{type: "ordinary", amount: "2850.00"}],
+      non_taxable_allowances: [{allowance_type: "meal", amount: "30.30", ytd_amount: "90.90"}],
+      reimbursements: "45.00"
     }
   }.freeze
 
